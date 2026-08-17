@@ -161,6 +161,7 @@ spec:
                                       - GCRAccessToken
                                       - GithubAccessToken
                                       - GitlabDeployToken
+                                      - Harbor
                                       - QuayAccessToken
                                       - Password
                                       - SSHKey
@@ -405,6 +406,7 @@ spec:
                                       - GCRAccessToken
                                       - GithubAccessToken
                                       - GitlabDeployToken
+                                      - Harbor
                                       - QuayAccessToken
                                       - Password
                                       - SSHKey
@@ -1034,6 +1036,7 @@ spec:
                                       - Fake
                                       - GCRAccessToken
                                       - GithubAccessToken
+                                      - Harbor
                                       - QuayAccessToken
                                       - Password
                                       - SSHKey
@@ -1227,6 +1230,7 @@ spec:
                                       - Fake
                                       - GCRAccessToken
                                       - GithubAccessToken
+                                      - Harbor
                                       - QuayAccessToken
                                       - Password
                                       - SSHKey
@@ -2036,6 +2040,7 @@ spec:
                                 - GCRAccessToken
                                 - GithubAccessToken
                                 - GitlabDeployToken
+                                - Harbor
                                 - QuayAccessToken
                                 - Password
                                 - SSHKey
@@ -13713,6 +13718,7 @@ spec:
                                   - GCRAccessToken
                                   - GithubAccessToken
                                   - GitlabDeployToken
+                                  - Harbor
                                   - QuayAccessToken
                                   - Password
                                   - SSHKey
@@ -13957,6 +13963,7 @@ spec:
                                   - GCRAccessToken
                                   - GithubAccessToken
                                   - GitlabDeployToken
+                                  - Harbor
                                   - QuayAccessToken
                                   - Password
                                   - SSHKey
@@ -14472,6 +14479,7 @@ spec:
                                   - Fake
                                   - GCRAccessToken
                                   - GithubAccessToken
+                                  - Harbor
                                   - QuayAccessToken
                                   - Password
                                   - SSHKey
@@ -14665,6 +14673,7 @@ spec:
                                   - Fake
                                   - GCRAccessToken
                                   - GithubAccessToken
+                                  - Harbor
                                   - QuayAccessToken
                                   - Password
                                   - SSHKey
@@ -15301,6 +15310,7 @@ spec:
                             - GCRAccessToken
                             - GithubAccessToken
                             - GitlabDeployToken
+                            - Harbor
                             - QuayAccessToken
                             - Password
                             - SSHKey
@@ -30934,6 +30944,326 @@ spec:
                 - auth
                 - serviceAccount
                 - url
+              type: object
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.19.0
+  labels:
+    external-secrets.io/component: controller
+  name: harbors.generators.external-secrets.io
+spec:
+  group: generators.external-secrets.io
+  names:
+    categories:
+      - external-secrets
+      - external-secrets-generators
+    kind: Harbor
+    listKind: HarborList
+    plural: harbors
+    singular: harbor
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          description: Harbor is a namespaced Harbor robot-account generator.
+          properties:
+            apiVersion:
+              description: |-
+                APIVersion defines the versioned schema of this representation of an object.
+                Servers should convert recognized schemas to the latest internal value, and
+                may reject unrecognized values.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+              type: string
+            kind:
+              description: |-
+                Kind is a string value representing the REST resource this object represents.
+                Servers may infer this from the endpoint the client submits requests to.
+                Cannot be updated.
+                In CamelCase.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+              type: string
+            metadata:
+              type: object
+            spec:
+              description: HarborSpec configures a Harbor robot-account generator.
+              properties:
+                administratorCredential:
+                  description: |-
+                    AdministratorCredential is the same-namespace Secret containing the
+                    Harbor administrator username and password.
+                  properties:
+                    secretRef:
+                      description: |-
+                        SecretKeySelector is a reference to a specific 'key' within a Secret resource.
+                        In some instances, `key` is a required field.
+                      properties:
+                        key:
+                          description: |-
+                            A key in the referenced Secret.
+                            Some instances of this field may be defaulted, in others it may be required.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[-._a-zA-Z0-9]+$
+                          type: string
+                        name:
+                          description: The name of the Secret resource being referred to.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                          type: string
+                        namespace:
+                          description: |-
+                            The namespace of the Secret resource being referred to.
+                            Ignored if referent is not cluster-scoped, otherwise defaults to the namespace of the referent.
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                      type: object
+                  required:
+                    - secretRef
+                  type: object
+                endpoint:
+                  description: Endpoint is the Harbor API endpoint and trust policy.
+                  properties:
+                    caRef:
+                      description: CARef is an optional same-namespace CA bundle reference.
+                      properties:
+                        key:
+                          description: |-
+                            A key in the referenced Secret.
+                            Some instances of this field may be defaulted, in others it may be required.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[-._a-zA-Z0-9]+$
+                          type: string
+                        name:
+                          description: The name of the Secret resource being referred to.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                          type: string
+                        namespace:
+                          description: |-
+                            The namespace of the Secret resource being referred to.
+                            Ignored if referent is not cluster-scoped, otherwise defaults to the namespace of the referent.
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                      type: object
+                    unsafeSkipTLSVerify:
+                      description: UnsafeSkipTLSVerify requires VerifyTLS=false and is never implicit.
+                      type: boolean
+                    url:
+                      format: uri
+                      minLength: 1
+                      type: string
+                    verifyTLS:
+                      description: VerifyTLS must be explicitly true for a normal connection.
+                      type: boolean
+                  required:
+                    - url
+                    - verifyTLS
+                  type: object
+                  x-kubernetes-validations:
+                    - message: endpoint.verifyTLS must be true unless unsafeSkipTLSVerify is explicitly enabled
+                      rule: self.verifyTLS == true || self.unsafeSkipTLSVerify
+                lifecycle:
+                  description: Lifecycle controls cleanup and renewal behavior.
+                  properties:
+                    cleanup:
+                      description: |-
+                        HarborCleanupMode controls whether owned Harbor accounts are revoked when
+                        ESO disposes of generator state.
+                      enum:
+                        - enabled
+                        - disabled
+                      type: string
+                    renewalWindow:
+                      type: string
+                  required:
+                    - cleanup
+                  type: object
+                output:
+                  description: Output controls the generated registry Secret keys.
+                  properties:
+                    dockerConfig:
+                      description: HarborDockerConfig controls optional Docker config JSON output.
+                      properties:
+                        enabled:
+                          type: boolean
+                        key:
+                          type: string
+                      type: object
+                    registryHost:
+                      type: string
+                  required:
+                    - registryHost
+                  type: object
+                  x-kubernetes-validations:
+                    - message: output.dockerConfig.key cannot overwrite username or password
+                      rule: '!has(self.dockerConfig) || !has(self.dockerConfig.key) || (self.dockerConfig.key != ''username'' && self.dockerConfig.key != ''password'')'
+                robot:
+                  description: Robot contains the desired robot-account identity and permissions.
+                  properties:
+                    description:
+                      type: string
+                    disable:
+                      type: boolean
+                    duration:
+                      description: |-
+                        Duration is measured in Harbor days. -1 means no expiry only when the
+                        selected Harbor contract permits it.
+                      format: int32
+                      type: integer
+                    generatedNamePrefix:
+                      maxLength: 255
+                      type: string
+                    level:
+                      description: HarborRobotLevel identifies the scope of a Harbor robot account.
+                      enum:
+                        - project
+                        - system
+                      type: string
+                    name:
+                      description: Name and GeneratedNamePrefix are mutually exclusive.
+                      maxLength: 255
+                      type: string
+                    permissions:
+                      items:
+                        description: HarborPermission is one Harbor RBAC permission entry.
+                        properties:
+                          access:
+                            items:
+                              description: HarborAccess is one resource/action/effect tuple.
+                              properties:
+                                action:
+                                  type: string
+                                effect:
+                                  description: |-
+                                    HarborPermissionEffect is deliberately explicit. Harbor API support is
+                                    checked by the versioned permission catalog before any mutation.
+                                  enum:
+                                    - allow
+                                    - deny
+                                  type: string
+                                resource:
+                                  type: string
+                              required:
+                                - action
+                                - resource
+                              type: object
+                            minItems: 1
+                            type: array
+                          kind:
+                            description: HarborPermissionKind identifies the scope represented by a permission entry.
+                            enum:
+                              - project
+                              - system
+                            type: string
+                          namespace:
+                            type: string
+                        required:
+                          - access
+                          - kind
+                          - namespace
+                        type: object
+                      minItems: 1
+                      type: array
+                    project:
+                      description: Project is required for project-level robots.
+                      type: string
+                    secret:
+                      description: |-
+                        Optional custom secret material. It is read only from the referenced
+                        Secret and is never persisted in generator state.
+                      properties:
+                        key:
+                          description: |-
+                            A key in the referenced Secret.
+                            Some instances of this field may be defaulted, in others it may be required.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[-._a-zA-Z0-9]+$
+                          type: string
+                        name:
+                          description: The name of the Secret resource being referred to.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                          type: string
+                        namespace:
+                          description: |-
+                            The namespace of the Secret resource being referred to.
+                            Ignored if referent is not cluster-scoped, otherwise defaults to the namespace of the referent.
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                      type: object
+                    secretWO:
+                      description: |-
+                        SecretKeySelector is a reference to a specific 'key' within a Secret resource.
+                        In some instances, `key` is a required field.
+                      properties:
+                        key:
+                          description: |-
+                            A key in the referenced Secret.
+                            Some instances of this field may be defaulted, in others it may be required.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[-._a-zA-Z0-9]+$
+                          type: string
+                        name:
+                          description: The name of the Secret resource being referred to.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                          type: string
+                        namespace:
+                          description: |-
+                            The namespace of the Secret resource being referred to.
+                            Ignored if referent is not cluster-scoped, otherwise defaults to the namespace of the referent.
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                      type: object
+                    secretWOVersion:
+                      description: SecretWOVersion is a non-secret trigger for write-only rotation.
+                      type: string
+                  required:
+                    - duration
+                    - level
+                    - permissions
+                  type: object
+                  x-kubernetes-validations:
+                    - message: robot.name and robot.generatedNamePrefix are mutually exclusive
+                      rule: '!has(self.name) || !has(self.generatedNamePrefix) || size(self.name) == 0 || size(self.generatedNamePrefix) == 0'
+                    - message: robot.project must be set for project robots and empty for system robots
+                      rule: (self.level == 'project' && has(self.project) && size(self.project) > 0) || (self.level == 'system' && (!has(self.project) || size(self.project) == 0))
+                    - message: robot.secret and robot.secretWO are mutually exclusive
+                      rule: '!(has(self.secret) && has(self.secretWO))'
+                    - message: robot.secretWOVersion must be supplied exactly with robot.secretWO
+                      rule: (!has(self.secretWO) && (!has(self.secretWOVersion) || size(self.secretWOVersion) == 0)) || (has(self.secretWO) && has(self.secretWOVersion) && size(self.secretWOVersion) > 0)
+                    - message: robot.duration must be -1 or a positive number of days
+                      rule: self.duration == -1 || self.duration > 0
+              required:
+                - administratorCredential
+                - endpoint
+                - lifecycle
+                - output
+                - robot
               type: object
           type: object
       served: true

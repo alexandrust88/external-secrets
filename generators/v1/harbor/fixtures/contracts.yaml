@@ -1,0 +1,27 @@
+# Local contract evidence inventory.
+# This is implementation evidence, not maintainer approval. Runtime support is
+# exact-patch only and any version absent here must fail closed.
+basePath: /api/v2.0
+operations:
+  - systeminfo
+  - create-robot
+  - read-robot
+  - bounded-list-lookup
+  - delete-robot
+versions:
+  - version: 2.12.0
+    harborSourceRevision: 9da38ae048a186acb022683b38bdea27dcf030e0
+    swaggerSha256: 19560cc3847e198e11f959003e1cb8201b1d536a0ace6950e8ffe2aea39a5555
+    swagger: https://raw.githubusercontent.com/goharbor/harbor/v2.12.0/api/v2.0/swagger.yaml
+  - version: 2.13.0
+    harborSourceRevision: db1569ae20cc4bc1e57f94d72c955b04db8deeb6
+    swaggerSha256: bc7d53579ff211c8a965811d8f55d208c7d3cf1620665f1eca9380e10ed3d6a1
+    swagger: https://raw.githubusercontent.com/goharbor/harbor/v2.13.0/api/v2.0/swagger.yaml
+  - version: 2.14.0
+    harborSourceRevision: 44a74424697a494e4fa1fa1d8d9baa240f3ad466
+    swaggerSha256: cd0a8facbc42efb1f93a396cfcd33800d7925830781004e1e4b7373c33133d9a
+    swagger: https://raw.githubusercontent.com/goharbor/harbor/v2.14.0/api/v2.0/swagger.yaml
+  - version: 2.15.2
+    harborSourceRevision: 080b0220574cc853ae1e2946ce7a5610ba855757
+    swaggerSha256: 9be2b505d4c6baba40e6d646eac2b0aa4ff11f938727ae1eaa491ca01ebf71c7
+    swagger: https://raw.githubusercontent.com/goharbor/harbor/v2.15.2/api/v2.0/swagger.yaml

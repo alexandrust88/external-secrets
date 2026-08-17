@@ -414,11 +414,23 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 	}()
 
 	// retrieve the provider secret data.
-	dataMap, err := r.GetProviderSecretData(ctx, externalSecret)
+	dataMap, finalizeOutput, err := r.GetProviderSecretData(ctx, externalSecret, existingSecret)
 	if err != nil {
 		r.markAsFailed(msgErrorGetSecretData, err, externalSecret, syncCallsError.With(resourceLabels), esv1.ConditionReasonSecretSyncedError)
 		return ctrl.Result{}, err
 	}
+	outputWritten := false
+	defer func() {
+		if outputWritten || finalizeOutput == nil {
+			return
+		}
+		if abortErr := finalizeOutput(false); abortErr != nil {
+			log.Error(abortErr, "error aborting generator output handoff")
+			if err == nil {
+				err = abortErr
+			}
+		}
+	}()
 
 	// if no data was found we can delete the secret if needed.
 	if len(dataMap) == 0 {
@@ -582,6 +594,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 		r.markAsFailed(msgErrorUpdateSecret, err, externalSecret, syncCallsError.With(resourceLabels), esv1.ConditionReasonSecretSyncedError)
 		return ctrl.Result{}, err
 	}
+	outputWritten = true
+	if finalizeOutput != nil {
+		if err = finalizeOutput(true); err != nil {
+			r.markAsFailed(msgErrorUpdateSecret, err, externalSecret, syncCallsError.With(resourceLabels), esv1.ConditionReasonSecretSyncedError)
+			return ctrl.Result{}, err
+		}
+	}
 
 	r.markAsDone(externalSecret, start, log, esv1.ConditionReasonSecretSynced, msgSynced)
 	return r.getRequeueResult(externalSecret), nil
@@ -620,11 +639,20 @@ func (r *Reconciler) reconcileGenericTarget(
 		return r.getRequeueResult(externalSecret), nil
 	}
 
-	dataMap, err := r.GetProviderSecretData(ctx, externalSecret)
+	dataMap, finalizeOutput, err := r.GetProviderSecretData(ctx, externalSecret, nil)
 	if err != nil {
 		r.markAsFailed(msgErrorGetSecretData, err, externalSecret, syncCallsError.With(resourceLabels), esv1.ConditionReasonResourceSyncedError)
 		return ctrl.Result{}, err
 	}
+	outputWritten := false
+	defer func() {
+		if outputWritten || finalizeOutput == nil {
+			return
+		}
+		if abortErr := finalizeOutput(false); abortErr != nil {
+			log.Error(abortErr, "error aborting generator output handoff")
+		}
+	}()
 
 	if len(dataMap) == 0 {
 		switch externalSecret.Spec.Target.DeletionPolicy {
@@ -706,6 +734,13 @@ func (r *Reconciler) reconcileGenericTarget(
 
 		r.markAsFailed(msgErrorUpdateSecret, err, externalSecret, syncCallsError.With(resourceLabels), esv1.ConditionReasonResourceSyncedError)
 		return ctrl.Result{}, err
+	}
+	outputWritten = true
+	if finalizeOutput != nil {
+		if err = finalizeOutput(true); err != nil {
+			r.markAsFailed(msgErrorUpdateSecret, err, externalSecret, syncCallsError.With(resourceLabels), esv1.ConditionReasonResourceSyncedError)
+			return ctrl.Result{}, err
+		}
 	}
 
 	if externalSecret.Spec.Target.CreationPolicy != esv1.CreatePolicyNone {

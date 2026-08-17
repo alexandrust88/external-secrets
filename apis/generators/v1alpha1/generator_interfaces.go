@@ -53,5 +53,40 @@ type Generator interface {
 	) error
 }
 
+// OutputHandoffGenerator opts into state operations that must be finalized
+// only after ESO has successfully written generated output to its target
+// Secret. Legacy generators do not implement this interface and retain the
+// existing state-manager behavior.
+// +kubebuilder:object:root=false
+// +kubebuilder:object:generate:false
+// +k8s:deepcopy-gen:interfaces=nil
+// +k8s:deepcopy-gen=nil
+type OutputHandoffGenerator interface {
+	Generator
+	RequiresOutputHandoff() bool
+}
+
+// OutputReuseGenerator prevents a one-time credential generator from creating
+// another external identity on a normal refresh. The controller calls this
+// only when a prior state exists and the target Secret is owned by the current
+// ExternalSecret. Implementations must validate the non-secret state and the
+// target data, and must fail closed when either is unavailable or inconsistent.
+// The target data is supplied by the controller; implementations must return
+// only their own allowlisted output keys.
+// +kubebuilder:object:root=false
+// +kubebuilder:object:generate:false
+// +k8s:deepcopy-gen:interfaces=nil
+// +k8s:deepcopy-gen=nil
+type OutputReuseGenerator interface {
+	OutputHandoffGenerator
+	ReuseOutput(
+		ctx context.Context,
+		obj *apiextensions.JSON,
+		state GeneratorProviderState,
+		targetData map[string][]byte,
+		namespace string,
+	) (map[string][]byte, error)
+}
+
 // GeneratorProviderState represents the state of a generator provider that can be stored and retrieved.
 type GeneratorProviderState *apiextensions.JSON

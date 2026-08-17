@@ -27,6 +27,7 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	apiextensions "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	esv1 "github.com/external-secrets/external-secrets/apis/externalsecrets/v1"
 	genv1alpha1 "github.com/external-secrets/external-secrets/apis/generators/v1alpha1"
@@ -41,7 +42,7 @@ import (
 )
 
 // GetProviderSecretData returns the provider's secret data with the provided ExternalSecret.
-func (r *Reconciler) GetProviderSecretData(ctx context.Context, externalSecret *esv1.ExternalSecret) (providerData map[string][]byte, err error) {
+func (r *Reconciler) GetProviderSecretData(ctx context.Context, externalSecret *esv1.ExternalSecret, targetSecret *v1.Secret) (providerData map[string][]byte, finalizeOutput func(bool) error, err error) {
 	// We MUST NOT create multiple instances of a provider client (mostly due to limitations with GCP)
 	// Clientmanager keeps track of the client instances
 	// that are created during the fetching process and closes clients
@@ -68,11 +69,18 @@ func (r *Reconciler) GetProviderSecretData(ctx context.Context, externalSecret *
 				}
 				return
 			}
-			if commitErr := genState.Commit(); commitErr != nil {
+			if commitErr := genState.CommitBeforeHandoff(); commitErr != nil {
 				r.Log.Error(commitErr, "error committing generator state")
 				// At this point the original error can only be a NoSecretErr
 				// but we should return the commit error here as it's more important.
 				err = commitErr
+				return
+			}
+			finalizeOutput = func(success bool) error {
+				if success {
+					return genState.CommitAfterHandoff()
+				}
+				return genState.RollbackAfterHandoff()
 			}
 		}()
 	}
@@ -91,7 +99,7 @@ func (r *Reconciler) GetProviderSecretData(ctx context.Context, externalSecret *
 				err = fmt.Errorf("error processing spec.dataFrom[%d].extract, err: %w", i, err)
 			}
 		} else if remoteRef.SourceRef != nil && remoteRef.SourceRef.GeneratorRef != nil {
-			secretMap, err = r.handleGenerateSecrets(ctx, externalSecret.Namespace, remoteRef, i, genState)
+			secretMap, err = r.handleGenerateSecrets(ctx, externalSecret, targetSecret, remoteRef, i, genState)
 			if err != nil {
 				err = fmt.Errorf("error processing spec.dataFrom[%d].sourceRef.generatorRef, err: %w", i, err)
 			}
@@ -102,7 +110,7 @@ func (r *Reconciler) GetProviderSecretData(ctx context.Context, externalSecret *
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		providerData = esutils.MergeByteMap(providerData, secretMap)
@@ -115,11 +123,11 @@ func (r *Reconciler) GetProviderSecretData(ctx context.Context, externalSecret *
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("error processing spec.data[%d] (key: %s), err: %w", i, secretRef.RemoteRef.Key, err)
+			return nil, nil, fmt.Errorf("error processing spec.data[%d] (key: %s), err: %w", i, secretRef.RemoteRef.Key, err)
 		}
 	}
 
-	return providerData, nil
+	return providerData, finalizeOutput, nil
 }
 
 func (r *Reconciler) handleSecretData(ctx context.Context, externalSecret *esv1.ExternalSecret, secretRef esv1.ExternalSecretData, providerData map[string][]byte, cmgr *secretstore.Manager) error {
@@ -160,11 +168,13 @@ func toStoreGenSourceRef(ref *esv1.StoreSourceRef) *esv1.StoreGeneratorSourceRef
 
 func (r *Reconciler) handleGenerateSecrets(
 	ctx context.Context,
-	namespace string,
+	externalSecret *esv1.ExternalSecret,
+	targetSecret *v1.Secret,
 	remoteRef esv1.ExternalSecretDataFromRemoteRef,
 	i int,
 	generatorState *statemanager.Manager,
 ) (map[string][]byte, error) {
+	namespace := externalSecret.Namespace
 	impl, generatorResource, err := resolvers.GeneratorRef(ctx, r.Client, r.Scheme, namespace, remoteRef.SourceRef.GeneratorRef)
 	if err != nil {
 		return nil, err
@@ -176,17 +186,41 @@ func (r *Reconciler) handleGenerateSecrets(
 			return nil, fmt.Errorf("unable to get latest state: %w", err)
 		}
 	}
+	if handoff, requiresHandoff := impl.(genv1alpha1.OutputHandoffGenerator); requiresHandoff && handoff.RequiresOutputHandoff() {
+		if latestState != nil {
+			reusable, canReuse := impl.(genv1alpha1.OutputReuseGenerator)
+			if !canReuse {
+				return nil, fmt.Errorf("generator %s has state but no safe output-reuse contract", remoteRef.SourceRef.GeneratorRef.Kind)
+			}
+			if targetSecret == nil || targetSecret.UID == "" || !metav1.IsControlledBy(targetSecret, externalSecret) {
+				return nil, fmt.Errorf("generator %s has state but its target Secret is not owned by the current ExternalSecret; refusing to create another one-time credential", remoteRef.SourceRef.GeneratorRef.Kind)
+			}
+			return reusable.ReuseOutput(ctx, generatorResource, latestState.Spec.State, targetSecret.Data, namespace)
+		}
+		if targetSecret != nil && targetSecret.UID != "" {
+			return nil, fmt.Errorf("generator %s has no durable state for an existing target Secret; refusing to create an untracked one-time credential", remoteRef.SourceRef.GeneratorRef.Kind)
+		}
+	}
 	secretMap, newState, err := impl.Generate(ctx, generatorResource, r.Client, namespace)
 	if err != nil {
 		return nil, fmt.Errorf(errGenerate, err)
 	}
 	if latestState != nil {
-		if generatorState != nil {
+		handoff, requiresHandoff := impl.(genv1alpha1.OutputHandoffGenerator)
+		if generatorState != nil && requiresHandoff && handoff.RequiresOutputHandoff() {
+			generatorState.EnqueueSetLatestAfterHandoff(ctx, generatorStateKey(i), namespace, generatorResource, impl, newState)
+			generatorState.EnqueueMoveStateToGCAfterHandoff(generatorStateKey(i))
+		} else if generatorState != nil {
 			generatorState.EnqueueMoveStateToGC(generatorStateKey(i))
+			generatorState.EnqueueSetLatest(ctx, generatorStateKey(i), namespace, generatorResource, impl, newState)
 		}
-	}
-	if generatorState != nil {
-		generatorState.EnqueueSetLatest(ctx, generatorStateKey(i), namespace, generatorResource, impl, newState)
+	} else if generatorState != nil {
+		handoff, requiresHandoff := impl.(genv1alpha1.OutputHandoffGenerator)
+		if requiresHandoff && handoff.RequiresOutputHandoff() {
+			generatorState.EnqueueSetLatestAfterHandoff(ctx, generatorStateKey(i), namespace, generatorResource, impl, newState)
+		} else {
+			generatorState.EnqueueSetLatest(ctx, generatorStateKey(i), namespace, generatorResource, impl, newState)
+		}
 	}
 	// rewrite the keys if needed
 	secretMap, err = esutils.RewriteMap(remoteRef.Rewrite, secretMap)

@@ -47,7 +47,10 @@ type Manager struct {
 	namespace string
 	resource  genapi.StatefulResource
 
-	queue []QueueItem
+	queue            []QueueItem
+	postHandoffQueue []QueueItem
+	preCommitted     bool
+	postCommitted    bool
 }
 
 // QueueItem represents a single item in the state manager's queue.
@@ -80,8 +83,24 @@ func New(ctx context.Context, client client.Client, scheme *runtime.Scheme, name
 
 // Rollback will rollback the enqueued operations.
 func (m *Manager) Rollback() error {
+	return errors.Join(
+		m.rollbackQueue(m.queue, m.preCommitted),
+		m.rollbackQueue(m.postHandoffQueue, m.postCommitted),
+	)
+}
+
+// RollbackAfterHandoff aborts only state operations waiting for a target
+// Secret handoff. State already committed before the handoff is not undone.
+func (m *Manager) RollbackAfterHandoff() error {
+	return m.rollbackQueue(m.postHandoffQueue, m.postCommitted)
+}
+
+func (m *Manager) rollbackQueue(queue []QueueItem, committed bool) error {
+	if committed {
+		return nil
+	}
 	var errs []error
-	for _, item := range m.queue {
+	for _, item := range queue {
 		if item.Rollback == nil {
 			continue
 		}
@@ -94,8 +113,27 @@ func (m *Manager) Rollback() error {
 
 // Commit will apply the enqueued changes to the state of the generators.
 func (m *Manager) Commit() error {
+	return errors.Join(m.CommitBeforeHandoff(), m.CommitAfterHandoff())
+}
+
+// CommitBeforeHandoff commits legacy state operations before ESO writes the
+// target Secret.
+func (m *Manager) CommitBeforeHandoff() error {
+	return m.commitQueue(m.queue, &m.preCommitted)
+}
+
+// CommitAfterHandoff commits opt-in state operations after ESO confirms the
+// target Secret write.
+func (m *Manager) CommitAfterHandoff() error {
+	return m.commitQueue(m.postHandoffQueue, &m.postCommitted)
+}
+
+func (m *Manager) commitQueue(queue []QueueItem, committed *bool) error {
+	if *committed {
+		return nil
+	}
 	var errs []error
-	for _, item := range m.queue {
+	for _, item := range queue {
 		if item.Commit == nil {
 			continue
 		}
@@ -103,36 +141,73 @@ func (m *Manager) Commit() error {
 			errs = append(errs, err)
 		}
 	}
+	if len(errs) == 0 {
+		*committed = true
+	}
 	return errors.Join(errs...)
+}
+
+func (m *Manager) appendQueue(afterHandoff bool, item QueueItem) {
+	if afterHandoff {
+		m.postHandoffQueue = append(m.postHandoffQueue, item)
+		return
+	}
+	m.queue = append(m.queue, item)
 }
 
 // EnqueueFlagLatestStateForGC will flag the latest state for garbage collection after Commit.
 // It will be cleaned up later by the garbage collector.
 func (m *Manager) EnqueueFlagLatestStateForGC(stateKey string) {
-	m.queue = append(m.queue, QueueItem{
+	m.appendQueue(false, QueueItem{
 		Commit: func() error {
 			return m.disposeState(stateKey)
 		},
 	})
 }
 
+// EnqueueFlagLatestStateForGCAfterHandoff defers garbage-collection marking
+// until the generated output is confirmed in the target Secret.
+func (m *Manager) EnqueueFlagLatestStateForGCAfterHandoff(stateKey string) {
+	m.appendQueue(true, QueueItem{
+		Commit: func() error { return m.disposeState(stateKey) },
+	})
+}
+
 // EnqueueMoveStateToGC will move the generator state to GC if Commit() is called.
 func (m *Manager) EnqueueMoveStateToGC(stateKey string) {
-	m.queue = append(m.queue, QueueItem{
+	m.appendQueue(false, QueueItem{
 		Commit: func() error {
 			return m.disposeState(stateKey)
 		},
+	})
+}
+
+// EnqueueMoveStateToGCAfterHandoff defers predecessor cleanup until the
+// generated output is confirmed in the target Secret.
+func (m *Manager) EnqueueMoveStateToGCAfterHandoff(stateKey string) {
+	m.appendQueue(true, QueueItem{
+		Commit: func() error { return m.disposeState(stateKey) },
 	})
 }
 
 // EnqueueSetLatest sets the latest state for the given key.
 // It will commit the state on success or move the state to GC on failure.
 func (m *Manager) EnqueueSetLatest(ctx context.Context, stateKey, namespace string, resource *apiextensions.JSON, gen genapi.Generator, state genapi.GeneratorProviderState) {
+	m.enqueueSetLatest(false, ctx, stateKey, namespace, resource, gen, state)
+}
+
+// EnqueueSetLatestAfterHandoff defers creating the latest state until the
+// generated output is confirmed in the target Secret.
+func (m *Manager) EnqueueSetLatestAfterHandoff(ctx context.Context, stateKey, namespace string, resource *apiextensions.JSON, gen genapi.Generator, state genapi.GeneratorProviderState) {
+	m.enqueueSetLatest(true, ctx, stateKey, namespace, resource, gen, state)
+}
+
+func (m *Manager) enqueueSetLatest(afterHandoff bool, ctx context.Context, stateKey, namespace string, resource *apiextensions.JSON, gen genapi.Generator, state genapi.GeneratorProviderState) {
 	if state == nil {
 		return
 	}
 
-	m.queue = append(m.queue, QueueItem{
+	m.appendQueue(afterHandoff, QueueItem{
 		// Stores the state in GeneratorState resource
 		Commit: func() error {
 			genState, err := m.createGeneratorState(resource, state, namespace, stateKey)
